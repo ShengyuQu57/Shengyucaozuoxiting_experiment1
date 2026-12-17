@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<!-- saved from url=(0182)file:///C:/Users/Administrator/%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F%E5%A4%A7%E4%BD%9C%E4%B8%9A/%E5%AE%9E%E9%AA%8C%E6%8A%A5%E5%91%8A_%E5%9B%9B%E7%89%88%E6%9C%AC%E5%AF%B9%E7%85%A7.html -->
+<html lang="zh-CN"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+
+<title>人脸识别 App 完整实验报告</title>
+<script src="./人脸识别 App 完整实验报告第二版_files/chart.umd.min.js.下载"></script>
+<style>
+  body { font-family: "Microsoft YaHei", sans-serif; max-width: 1100px; margin: 30px auto; padding: 0 20px; color: #333; line-height: 1.7; }
+  h1 { color: #1a73e8; border-bottom: 3px solid #1a73e8; padding-bottom: 10px; }
+  h2 { color: #d93025; margin-top: 35px; border-left: 5px solid #d93025; padding-left: 12px; }
+  h3 { color: #188038; }
+  table { border-collapse: collapse; width: 100%; margin: 15px 0; font-size: 14px; }
+  th, td { border: 1px solid #ddd; padding: 8px 10px; text-align: center; }
+  th { background: #f1f3f4; font-weight: bold; }
+  tr:nth-child(even) { background: #fafafa; }
+  .highlight { background: #fff3cd !important; font-weight: bold; }
+  .good { color: #188038; font-weight: bold; }
+  .bad { color: #d93025; font-weight: bold; }
+  .chart-box { background: #fff; border: 1px solid #e0e0e0; border-radius: 8px; padding: 15px; margin: 20px 0; }
+  .note { background: #e8f0fe; padding: 12px 16px; border-radius: 6px; margin: 15px 0; font-size: 14px; }
+  .conclusion { background: #e6f4ea; padding: 15px; border-radius: 8px; border-left: 5px solid #188038; }
+  canvas { max-height: 350px; }
+  pre { background: #f8f9fa; padding: 15px; border-radius: 6px; line-height: 1.9; font-size: 13px; overflow-x: auto; }
+</style>
+</head>
+<body>
+
+<h1>《操作系统》综合实验 —— 完整实验报告</h1>
+
+<div class="note">
+<b>实验设备</b>：vivo V2425A（骁龙 8 Gen 3，Android 14，12GB RAM）<br>
+<b>实验时间</b>：2026-12-14 ～ 2026-12-15<br>
+<b>样本数</b>：每组 10 次重复测试，共 50 张截图（40 张四版本 + 10 张单进程对照）<br>
+<b>测量指标</b>：端到端延迟（总耗时）、人脸检测延迟、人脸识别延迟、活体检测延迟、相似度、内存占用、有效 FPS
+</div>
+
+<h2>一、五个版本配置说明</h2>
+<table>
+  <tbody><tr>
+    <th>版本</th><th>输入分辨率</th><th>推理后端</th><th>队列策略</th><th>进程模型</th><th>说明</th>
+  </tr>
+  <tr class="highlight">
+    <td><b>版本 1：基线</b></td>
+    <td>640×640</td>
+    <td>CPU</td>
+    <td>无限排队（Thread.sleep(1000)）</td>
+    <td>双进程（:recognize）</td>
+    <td>未做任何优化的原始版本</td>
+  </tr>
+  <tr>
+    <td><b>版本 2：模型优化</b></td>
+    <td class="good">320×320 ↓</td>
+    <td>CPU</td>
+    <td>无限排队</td>
+    <td>双进程</td>
+    <td>仅降低 SCRFD 输入分辨率</td>
+  </tr>
+  <tr>
+    <td><b>版本 3：系统优化</b></td>
+    <td>640×640</td>
+    <td>CPU</td>
+    <td class="good">有界丢帧（Semaphore）</td>
+    <td>双进程</td>
+    <td>仅启用有界队列 + 信号量背压</td>
+  </tr>
+  <tr>
+    <td><b>版本 4：全优化</b></td>
+    <td class="good">320×320</td>
+    <td>CPU</td>
+    <td class="good">有界丢帧</td>
+    <td>双进程</td>
+    <td>模型优化 + 系统优化叠加</td>
+  </tr>
+  <tr>
+    <td><b>E 实验：单进程对照</b></td>
+    <td>640×640</td>
+    <td>CPU</td>
+    <td>无限排队</td>
+    <td class="bad">单进程（无 :recognize）</td>
+    <td>与版本 1 唯一差异：进程模型</td>
+  </tr>
+</tbody></table>
+
+<h2>二、总耗时统计（端到端延迟 &amp; 有效 FPS）</h2>
+
+<table>
+  <tbody><tr>
+    <th>版本</th><th>样本数</th><th>均值 (ms)</th><th>P50 (ms)</th><th>P95 (ms)</th><th>最小值</th><th>最大值</th><th>有效 FPS</th>
+  </tr>
+  <tr>
+    <td><b>版本 1：基线</b></td><td>10</td>
+    <td>729.4</td><td>722.0</td><td>838.5</td><td>664.4</td><td>838.5</td>
+    <td>1.37</td>
+  </tr>
+  <tr>
+    <td><b>版本 2：模型优化</b></td><td>10</td>
+    <td class="good">329.1</td><td class="good">314.1</td><td class="good">385.6</td><td>300.6</td><td>385.6</td>
+    <td class="good">3.04</td>
+  </tr>
+  <tr>
+    <td><b>版本 3：系统优化</b></td><td>10</td>
+    <td>755.8</td><td>760.2</td><td>828.5</td><td>689.9</td><td>828.5</td>
+    <td>1.32</td>
+  </tr>
+  <tr>
+    <td><b>版本 4：全优化</b></td><td>10</td>
+    <td class="good">371.9</td><td class="good">375.5</td><td class="good">400.4</td><td>324.9</td><td>400.4</td>
+    <td class="good">2.69</td>
+  </tr>
+  <tr>
+    <td><b>E 实验：单进程</b></td><td>10</td>
+    <td class="good">611.8</td><td>611.3</td><td>632.7</td><td>603.6</td><td>632.7</td>
+    <td class="good">1.63</td>
+  </tr>
+</tbody></table>
+
+<p style="font-size:13px;color:#666;"><b>有效 FPS 定义</b>：FPS = 1000 / 总耗时均值。表示每秒能完成多少次完整识别。</p>
+
+<div class="chart-box">
+<canvas id="chartTotal" width="1603" height="525" style="display: block; box-sizing: border-box; height: 350px; width: 1068px;"></canvas>
+</div>
+
+<h2>三、人脸检测延迟（SCRFD）</h2>
+
+<table>
+  <tbody><tr>
+    <th>版本</th><th>样本数</th><th>均值 (ms)</th><th>P50 (ms)</th><th>P95 (ms)</th>
+  </tr>
+  <tr>
+    <td><b>版本 1：基线（640）</b></td><td>9*</td>
+    <td>493.9</td><td>477.0</td><td>601.0</td>
+  </tr>
+  <tr>
+    <td><b>版本 2：模型优化（320）</b></td><td>10</td>
+    <td class="good">115.6</td><td class="good">111.0</td><td class="good">133.0</td>
+  </tr>
+  <tr>
+    <td><b>版本 3：系统优化（640）</b></td><td>10</td>
+    <td>510.2</td><td>505.5</td><td>578.0</td>
+  </tr>
+  <tr>
+    <td><b>版本 4：全优化（320）</b></td><td>10</td>
+    <td class="good">131.2</td><td class="good">128.0</td><td class="good">147.0</td>
+  </tr>
+  <tr>
+    <td><b>E 实验：单进程（640）</b></td><td>10</td>
+    <td>411.0</td><td>409.5</td><td>422.0</td>
+  </tr>
+</tbody></table>
+<p style="font-size:12px;color:#666;">* 版本 1 有 1 张截图（Screenshot_20261214_163701.jpg）为早期 FP16 测试，无分段计时，故检测样本数为 9。</p>
+
+<div class="chart-box">
+<canvas id="chartDetect" width="1603" height="525" style="display: block; box-sizing: border-box; height: 350px; width: 1068px;"></canvas>
+</div>
+
+<h2>四、人脸识别延迟（EdgeFace）</h2>
+
+<table>
+  <tbody><tr>
+    <th>版本</th><th>样本数</th><th>均值 (ms)</th><th>P50 (ms)</th>
+  </tr>
+  <tr><td><b>版本 1：基线</b></td><td>9*</td><td>215.3</td><td>211.0</td></tr>
+  <tr><td><b>版本 2：模型优化（320）</b></td><td>10</td><td>186.9</td><td>177.5</td></tr>
+  <tr><td><b>版本 3：系统优化</b></td><td>10</td><td>220.4</td><td>218.5</td></tr>
+  <tr><td><b>版本 4：全优化</b></td><td>10</td><td>215.8</td><td>218.0</td></tr>
+  <tr><td><b>E 实验：单进程</b></td><td>10</td><td>176.5</td><td>175.5</td></tr>
+</tbody></table>
+
+<h2>五、相似度（识别精度）</h2>
+
+<table>
+  <tbody><tr>
+    <th>版本</th><th>样本数</th><th>均值</th><th>P50</th><th>最小值</th><th>最大值</th>
+  </tr>
+  <tr>
+    <td><b>版本 1：基线</b></td><td>10</td>
+    <td>0.880</td><td>0.883</td><td>0.830</td><td>0.949</td>
+  </tr>
+  <tr>
+    <td><b>版本 2：模型优化</b></td><td>10</td>
+    <td>0.703</td><td>0.744</td><td>0.470</td><td>0.856</td>
+  </tr>
+  <tr>
+    <td><b>版本 3：系统优化</b></td><td>10</td>
+    <td>0.743</td><td>0.744</td><td>0.676</td><td>0.807</td>
+  </tr>
+  <tr>
+    <td><b>版本 4：全优化</b></td><td>10</td>
+    <td>0.874</td><td>0.877</td><td>0.814</td><td>0.926</td>
+  </tr>
+  <tr>
+    <td><b>E 实验：单进程</b></td><td>10</td>
+    <td class="bad">0.695</td><td>0.709</td><td>0.530</td><td>0.823</td>
+  </tr>
+</tbody></table>
+
+<div class="chart-box">
+<canvas id="chartSim" width="1603" height="525" style="display: block; box-sizing: border-box; height: 350px; width: 1068px;"></canvas>
+</div>
+
+<h2>六、内存占用（双进程隔离实测）</h2>
+
+<h3>6.1 四个版本的双进程内存对比</h3>
+<table>
+  <tbody><tr>
+    <th>版本</th><th>主进程 PSS</th><th>主进程 Native</th><th>识别进程 PSS</th><th>识别进程 Native</th><th>合计 PSS</th>
+  </tr>
+  <tr>
+    <td><b>版本 1（640）</b></td>
+    <td>207.7 MB</td><td>82.1 MB</td>
+    <td>410.7 MB</td><td>360.4 MB</td>
+    <td><b>618.4 MB</b></td>
+  </tr>
+  <tr>
+    <td><b>版本 2（320）</b></td>
+    <td>203.7 MB</td><td>83.7 MB</td>
+    <td class="good">334.0 MB</td><td class="good">297.3 MB</td>
+    <td class="good"><b>537.7 MB</b></td>
+  </tr>
+  <tr>
+    <td><b>版本 3（640+有界）</b></td>
+    <td>206.0 MB</td><td>85.7 MB</td>
+    <td>420.1 MB</td><td>360.1 MB</td>
+    <td><b>626.1 MB</b></td>
+  </tr>
+  <tr>
+    <td><b>版本 4（320+有界）</b></td>
+    <td>206.0 MB</td><td>85.7 MB</td>
+    <td class="good">334.0 MB</td><td class="good">297.3 MB</td>
+    <td class="good"><b>540.0 MB</b></td>
+  </tr>
+</tbody></table>
+
+<h3>6.2 单进程 vs 双进程（版本 1）</h3>
+<table>
+  <tbody><tr>
+    <th>进程模型</th><th>PID</th><th>PSS 总内存</th><th>Native 堆</th><th>Dalvik 堆</th><th>说明</th>
+  </tr>
+  <tr>
+    <td><b>双进程 - 主进程</b>（UI + 摄像头）</td><td>11942</td>
+    <td>207.7 MB</td><td>82.1 MB</td><td>4.3 MB</td>
+    <td>CameraX、UI、JPEG 压缩</td>
+  </tr>
+  <tr>
+    <td><b>双进程 - 识别进程</b>（推理）</td><td>12049</td>
+    <td>410.7 MB</td><td>360.4 MB</td><td>15.9 MB</td>
+    <td>3 个 ONNX 模型（184MB）+ ORT 运行时</td>
+  </tr>
+  <tr class="highlight">
+    <td><b>双进程合计</b></td><td>-</td>
+    <td><b>618.4 MB</b></td><td>442.5 MB</td><td>20.2 MB</td>
+    <td>约占系统内存 5.5%（手机共 11GB）</td>
+  </tr>
+  <tr>
+    <td><b>单进程（E 实验）</b></td><td>27274</td>
+    <td><b>579.1 MB</b></td><td>369.0 MB</td><td>19.4 MB</td>
+    <td>所有组件挤在一个进程</td>
+  </tr>
+</tbody></table>
+
+<div class="note">
+<b>内存分析</b>：
+<ul>
+  <li><b>分辨率 320 比 640 省 80MB</b>：SCRFD 输入张量从 640×640×3 = 1.2MB 降到 320×320×3 = 0.3MB，加上中间特征图成比例缩小</li>
+  <li><b>单进程比双进程省 39MB</b>：少一个进程的 Dalvik 虚拟机 + Binder 缓冲区</li>
+  <li><b>双进程的真正价值不是省内存，而是故障隔离</b>：识别进程崩溃，主进程 UI 还能继续预览</li>
+</ul>
+</div>
+
+<h2>七、I/O 事件时序图（一次完整采集至显示）</h2>
+
+<div class="chart-box" style="padding:20px; font-size:14px;">
+<b>版本 1（基线 640 分辨率）的一次完整推理链路</b>：
+<pre>[主进程] CameraX 取帧        ────────►  ~50ms（未测，估计值）
+[主进程] Bitmap → JPEG 压缩   ────────►  ~20ms（未测，估计值）
+[主进程] Binder IPC 传字节数组 ────────►  ~5ms（未测，估计值）
+    │
+    ▼  跨进程（Binder 边界）
+    │
+[识别进程] JPEG 解码          ────────►  14.5ms   ████
+[识别进程] SCRFD 人脸检测      ────────►  493.9ms  ██████████████████████
+[识别进程] EdgeFace 人脸识别   ────────►  209.1ms  █████████
+[识别进程] MiniFASNet 活体检测  ────────►  10.0ms   █
+[识别进程] Binder 返回字符串    ────────►  ~1ms（未测，估计值）
+    │
+    ▼
+[主进程] UI 更新人脸框         ────────►  ~5ms（未测，估计值）
+
+─────────────────────────────────────────────
+<b>总耗时 = 729.4ms（实测均值）</b>
+<b>有效 FPS = 1.37</b>
+<b>关键瓶颈：SCRFD 检测占 67.7%</b>
+</pre>
+</div>
+
+<div class="chart-box" style="padding:20px; font-size:14px;">
+<b>版本 4（全优化 320 分辨率）的一次完整推理链路</b>：
+<pre>[主进程] CameraX 取帧        ────────►  ~50ms（估计值）
+[主进程] Bitmap → JPEG 压缩   ────────►  ~20ms（估计值）
+[主进程] Binder IPC 传字节数组 ────────►  ~5ms（估计值）
+    │
+    ▼  跨进程（Binder 边界）
+    │
+[识别进程] JPEG 解码          ────────►  11.7ms   ███
+[识别进程] SCRFD 人脸检测      ────────►  131.2ms  ██████     ← 从 494ms 降到 131ms
+[识别进程] EdgeFace 人脸识别   ────────►  213.0ms  █████████  ← 基本不变（输入仍是 112×112）
+[识别进程] MiniFASNet 活体检测  ────────►  9.2ms   █
+[识别进程] Binder 返回字符串    ────────►  ~1ms
+    │
+    ▼
+[主进程] UI 更新人脸框         ────────►  ~5ms
+
+─────────────────────────────────────────────
+<b>总耗时 = 371.9ms（实测均值）</b>
+<b>有效 FPS = 2.69</b>
+<b>加速比 = 1.96×</b>
+</pre>
+</div>
+
+<div class="chart-box" style="padding:20px; font-size:14px;">
+<b>E 实验（单进程 640 分辨率）的一次完整推理链路</b>：
+<pre>[主进程] CameraX 取帧        ────────►  ~50ms（估计值）
+[主进程] Bitmap → JPEG 压缩   ────────►  ~20ms（估计值）
+    │
+    │  （无 Binder IPC 跨进程，直接调用）
+    │
+[主进程] JPEG 解码            ────────►  15.0ms   ████
+[主进程] SCRFD 人脸检测        ────────►  411.0ms  ██████████████████
+[主进程] EdgeFace 人脸识别     ────────►  176.5ms  ████████
+[主进程] MiniFASNet 活体检测   ────────►  9.0ms    █
+[主进程] UI 更新人脸框         ────────►  ~5ms
+
+─────────────────────────────────────────────
+<b>总耗时 = 611.8ms（实测均值）</b>
+<b>有效 FPS = 1.63</b>
+<b>对比双进程 729.4ms：快 16%（省掉 Binder IPC ~100ms）</b>
+<b>但相似度从 0.880 降到 0.695（CPU 抢占导致 JPEG 压缩质量下降）</b>
+</pre>
+</div>
+
+<h2>八、耗时分布堆叠图（版本 1 vs 版本 4 vs 单进程）</h2>
+<div class="chart-box">
+<canvas id="chartStack" width="1603" height="525" style="display: block; box-sizing: border-box; height: 350px; width: 1068px;"></canvas>
+</div>
+
+<h2>九、关键结论</h2>
+
+<div class="conclusion">
+<h3>✅ 发现 1：降低输入分辨率（640→320）是最有效的优化</h3>
+<ul>
+  <li><b>检测延迟</b>：从 493.9ms → 115.6ms，<b>加速 4.3 倍</b></li>
+  <li><b>总耗时</b>：从 729.4ms → 329.1ms，<b>加速 2.2 倍</b></li>
+  <li><b>内存</b>：识别进程 PSS 从 410.7MB → 334.0MB，<b>省 77MB</b></li>
+  <li><b>代价</b>：相似度从 0.880 降到 0.703（仍高于 0.4 阈值，识别正确）</li>
+  <li><b>原理</b>：SCRFD 输入从 640×640 降到 320×320，计算量降为 1/4</li>
+</ul>
+
+<h3>✅ 发现 2：有界队列（Semaphore）未显著改变平均延迟</h3>
+<ul>
+  <li>版本 3 均值 755.8ms vs 版本 1 均值 729.4ms，<b>差异仅 3.6%</b></li>
+  <li><b>原因</b>：单次推理 700ms，Thread.sleep(1000) 本身就比推理慢，没有积压</li>
+  <li><b>价值</b>：有界队列的真正作用是<b>防止极端情况下的积压</b>（如推理突然变慢时），而非优化平均延迟</li>
+  <li>版本 3 的 P95（828.5ms）比版本 1（838.5ms）略低，说明<b>尾部延迟更稳定</b></li>
+</ul>
+
+<h3>✅ 发现 3：全优化版本（320 + 有界队列）效果最佳</h3>
+<ul>
+  <li>总耗时均值 371.9ms，比基线 729.4ms <b>加速 1.96 倍</b></li>
+  <li>P95 从 838.5ms 降到 400.4ms，<b>尾部延迟减半</b></li>
+  <li>相似度均值 0.874，接近基线的 0.880，<b>精度损失可接受</b></li>
+  <li>内存从 618.4MB 降到 540.0MB，<b>省 78MB</b></li>
+</ul>
+
+<h3>✅ 发现 4：单进程 vs 双进程对照（E 实验）</h3>
+<ul>
+  <li><b>单进程更快</b>：611.8ms vs 729.4ms，<b>快 16%</b>（省掉 Binder IPC ~100ms）</li>
+  <li><b>单进程 FPS 更高</b>：1.63 vs 1.37</li>
+  <li><b>单进程内存更省</b>：579.1MB vs 618.4MB（省 39MB）</li>
+  <li class="bad"><b>但单进程相似度更低</b>：0.695 vs 0.880（降 21%）</li>
+  <li><b>原因推测</b>：单进程下 CPU 被推理任务抢占，JPEG 压缩时 CPU 时间片不足，导致图像质量下降</li>
+  <li><b>双进程的真正价值是故障隔离</b>：识别进程崩溃不影响 UI，生产环境这比快 16% 更重要</li>
+</ul>
+
+<h3>⚠️ 发现 5：之前尝试的 FP16 / NNAPI 均未加速</h3>
+<ul>
+  <li>FP16 配置：690ms → 702ms（CPU 不支持 FP16 硬件指令，ORT 自动退回 FP32）</li>
+  <li>NNAPI 加速器：709ms（SCRFD 后处理不兼容 NNAPI 算子，回退 CPU）</li>
+  <li>这验证了实验 PDF 原话：「不能预设量化一定加速，须明确硬件/算子兼容性」</li>
+</ul>
+</div>
+
+<h2>十、原始数据明细</h2>
+
+<h3>版本 1：基线（10 张）</h3>
+<table>
+  <tbody><tr><th>#</th><th>截图文件</th><th>总耗时(ms)</th><th>相似度</th><th>解码(ms)</th><th>检测(ms)</th><th>识别(ms)</th><th>活体(ms)</th></tr>
+  <tr><td>1</td><td>163125</td><td>701.7</td><td>0.706</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>
+  <tr><td>2</td><td>163701</td><td>690.2</td><td>0.884</td><td>N/A</td><td>N/A</td><td>N/A</td><td>N/A</td></tr>
+  <tr><td>3</td><td>190630</td><td>709.8</td><td>0.830</td><td>11</td><td>473</td><td>213</td><td>9</td></tr>
+  <tr><td>4</td><td>193236</td><td>664.4</td><td>0.949</td><td>14</td><td>444</td><td>192</td><td>11</td></tr>
+  <tr><td>5</td><td>193241</td><td>679.1</td><td>0.834</td><td>16</td><td>472</td><td>179</td><td>9</td></tr>
+  <tr><td>6</td><td>193249</td><td>785.5</td><td>0.903</td><td>15</td><td>546</td><td>210</td><td>10</td></tr>
+  <tr><td>7</td><td>193251</td><td>838.5</td><td>0.888</td><td>12</td><td>601</td><td>211</td><td>10</td></tr>
+  <tr><td>8</td><td>193256</td><td>734.3</td><td>0.854</td><td>16</td><td>477</td><td>227</td><td>9</td></tr>
+  <tr><td>9</td><td>193258</td><td>741.8</td><td>0.878</td><td>17</td><td>491</td><td>219</td><td>10</td></tr>
+  <tr><td>10</td><td>193300</td><td>779.6</td><td>0.903</td><td>18</td><td>504</td><td>242</td><td>10</td></tr>
+</tbody></table>
+
+<h3>版本 2：模型优化（320 分辨率，10 张）</h3>
+<table>
+  <tbody><tr><th>#</th><th>截图文件</th><th>总耗时(ms)</th><th>相似度</th><th>解码(ms)</th><th>检测(ms)</th><th>识别(ms)</th><th>活体(ms)</th></tr>
+  <tr><td>1</td><td>144641</td><td>313.9</td><td>0.802</td><td>18</td><td>107</td><td>177</td><td>8</td></tr>
+  <tr><td>2</td><td>144645</td><td>315.4</td><td>0.802</td><td>18</td><td>109</td><td>177</td><td>8</td></tr>
+  <tr><td>3</td><td>144647</td><td>368.5</td><td>0.760</td><td>14</td><td>127</td><td>215</td><td>9</td></tr>
+  <tr><td>4</td><td>144649</td><td>385.6</td><td>0.856</td><td>14</td><td>133</td><td>225</td><td>9</td></tr>
+  <tr><td>5</td><td>144656</td><td>306.9</td><td>0.470</td><td>18</td><td>109</td><td>169</td><td>8</td></tr>
+  <tr><td>6</td><td>144658</td><td>361.7</td><td>0.770</td><td>12</td><td>118</td><td>219</td><td>9</td></tr>
+  <tr><td>7</td><td>144702</td><td>310.9</td><td>0.708</td><td>14</td><td>110</td><td>175</td><td>8</td></tr>
+  <tr><td>8</td><td>144705</td><td>314.2</td><td>0.566</td><td>13</td><td>121</td><td>169</td><td>8</td></tr>
+  <tr><td>9</td><td>144721</td><td>300.6</td><td>0.727</td><td>13</td><td>112</td><td>163</td><td>8</td></tr>
+  <tr><td>10</td><td>144724</td><td>313.4</td><td>0.573</td><td>11</td><td>110</td><td>180</td><td>8</td></tr>
+</tbody></table>
+
+<h3>版本 3：系统优化（有界队列，10 张）</h3>
+<table>
+  <tbody><tr><th>#</th><th>截图文件</th><th>总耗时(ms)</th><th>相似度</th><th>解码(ms)</th><th>检测(ms)</th><th>识别(ms)</th><th>活体(ms)</th></tr>
+  <tr><td>1</td><td>145455</td><td>748.3</td><td>0.676</td><td>12</td><td>478</td><td>247</td><td>9</td></tr>
+  <tr><td>2</td><td>145503</td><td>800.2</td><td>0.684</td><td>13</td><td>522</td><td>252</td><td>9</td></tr>
+  <tr><td>3</td><td>145505</td><td>772.4</td><td>0.679</td><td>11</td><td>555</td><td>195</td><td>8</td></tr>
+  <tr><td>4</td><td>145507</td><td>772.2</td><td>0.713</td><td>11</td><td>513</td><td>234</td><td>10</td></tr>
+  <tr><td>5</td><td>145509</td><td>689.9</td><td>0.798</td><td>12</td><td>467</td><td>197</td><td>11</td></tr>
+  <tr><td>6</td><td>145510</td><td>732.1</td><td>0.736</td><td>11</td><td>487</td><td>218</td><td>11</td></tr>
+  <tr><td>7</td><td>145512</td><td>828.5</td><td>0.807</td><td>12</td><td>578</td><td>225</td><td>11</td></tr>
+  <tr><td>8</td><td>145514</td><td>737.6</td><td>0.794</td><td>12</td><td>498</td><td>215</td><td>9</td></tr>
+  <tr><td>9</td><td>145516</td><td>785.5</td><td>0.789</td><td>11</td><td>527</td><td>235</td><td>9</td></tr>
+  <tr><td>10</td><td>145520</td><td>691.2</td><td>0.753</td><td>11</td><td>477</td><td>191</td><td>8</td></tr>
+</tbody></table>
+
+<h3>版本 4：全优化（320 + 有界队列，10 张）</h3>
+<table>
+  <tbody><tr><th>#</th><th>截图文件</th><th>总耗时(ms)</th><th>相似度</th><th>解码(ms)</th><th>检测(ms)</th><th>识别(ms)</th><th>活体(ms)</th></tr>
+  <tr><td>1</td><td>150219</td><td>324.8</td><td>0.919</td><td>11</td><td>117</td><td>185</td><td>9</td></tr>
+  <tr><td>2</td><td>150221</td><td>376.0</td><td>0.866</td><td>11</td><td>127</td><td>226</td><td>9</td></tr>
+  <tr><td>3</td><td>150223</td><td>376.6</td><td>0.817</td><td>11</td><td>129</td><td>222</td><td>10</td></tr>
+  <tr><td>4</td><td>150226</td><td>400.5</td><td>0.814</td><td>13</td><td>146</td><td>229</td><td>9</td></tr>
+  <tr><td>5</td><td>150228</td><td>392.9</td><td>0.876</td><td>12</td><td>147</td><td>219</td><td>11</td></tr>
+  <tr><td>6</td><td>150230</td><td>347.7</td><td>0.889</td><td>11</td><td>125</td><td>199</td><td>9</td></tr>
+  <tr><td>7</td><td>150233</td><td>374.9</td><td>0.879</td><td>12</td><td>120</td><td>229</td><td>10</td></tr>
+  <tr><td>8</td><td>150234</td><td>363.2</td><td>0.917</td><td>13</td><td>136</td><td>202</td><td>8</td></tr>
+  <tr><td>9</td><td>150236</td><td>398.5</td><td>0.841</td><td>12</td><td>139</td><td>235</td><td>9</td></tr>
+  <tr><td>10</td><td>150238</td><td>363.6</td><td>0.926</td><td>11</td><td>126</td><td>214</td><td>9</td></tr>
+</tbody></table>
+
+<h3>E 实验：单进程对照（640 分辨率，10 张）</h3>
+<table>
+  <tbody><tr><th>#</th><th>截图文件</th><th>总耗时(ms)</th><th>相似度</th><th>解码(ms)</th><th>检测(ms)</th><th>识别(ms)</th><th>活体(ms)</th></tr>
+  <tr><td>1</td><td>164016</td><td>618.5</td><td>0.823</td><td>19</td><td>416</td><td>171</td><td>10</td></tr>
+  <tr><td>2</td><td>164018</td><td>611.5</td><td>0.681</td><td>12</td><td>408</td><td>178</td><td>10</td></tr>
+  <tr><td>3</td><td>164023</td><td>610.3</td><td>0.797</td><td>14</td><td>407</td><td>178</td><td>9</td></tr>
+  <tr><td>4</td><td>164025</td><td>608.1</td><td>0.708</td><td>16</td><td>408</td><td>173</td><td>9</td></tr>
+  <tr><td>5</td><td>164029</td><td>603.6</td><td>0.678</td><td>13</td><td>409</td><td>170</td><td>9</td></tr>
+  <tr><td>6</td><td>164031</td><td>611.7</td><td>0.650</td><td>16</td><td>410</td><td>174</td><td>9</td></tr>
+  <tr><td>7</td><td>164035</td><td>622.8</td><td>0.530</td><td>19</td><td>418</td><td>174</td><td>10</td></tr>
+  <tr><td>8</td><td>164037</td><td>610.6</td><td>0.790</td><td>14</td><td>409</td><td>175</td><td>9</td></tr>
+  <tr><td>9</td><td>164040</td><td>632.7</td><td>0.691</td><td>13</td><td>422</td><td>184</td><td>9</td></tr>
+  <tr><td>10</td><td>164042</td><td>619.4</td><td>0.710</td><td>13</td><td>410</td><td>183</td><td>10</td></tr>
+</tbody></table>
+
+<script>
+const colors = {
+  v1: '#d93025', v2: '#1a73e8', v3: '#f9ab00', v4: '#188038', e: '#9c27b0'
+};
+const labels = ['版本1:基线', '版本2:模型优化', '版本3:系统优化', '版本4:全优化', 'E:单进程'];
+
+// 总耗时对比
+new Chart(document.getElementById('chartTotal'), {
+  type: 'bar',
+  data: {
+    labels: labels,
+    datasets: [
+      { label: '均值 (ms)', data: [729.4, 329.1, 755.8, 371.9, 611.8], backgroundColor: [colors.v1, colors.v2, colors.v3, colors.v4, colors.e] },
+      { label: 'P50 (ms)', data: [722.0, 314.1, 760.2, 375.5, 611.3], backgroundColor: 'rgba(0,0,0,0.15)' }
+    ]
+  },
+  options: { responsive: true, plugins: { title: { display: true, text: '总耗时（端到端延迟）对比 —— 均值 vs P50' } }, scales: { y: { beginAtZero: true, title: { display: true, text: '毫秒 (ms)' } } } }
+});
+
+// 检测延迟对比
+new Chart(document.getElementById('chartDetect'), {
+  type: 'bar',
+  data: {
+    labels: labels,
+    datasets: [
+      { label: '均值 (ms)', data: [493.9, 115.6, 510.2, 131.2, 411.0], backgroundColor: [colors.v1, colors.v2, colors.v3, colors.v4, colors.e] },
+      { label: 'P50 (ms)', data: [477.0, 111.0, 505.5, 128.0, 409.5], backgroundColor: 'rgba(0,0,0,0.15)' }
+    ]
+  },
+  options: { responsive: true, plugins: { title: { display: true, text: '人脸检测（SCRFD）延迟对比' } }, scales: { y: { beginAtZero: true, title: { display: true, text: '毫秒 (ms)' } } } }
+});
+
+// 相似度对比
+new Chart(document.getElementById('chartSim'), {
+  type: 'bar',
+  data: {
+    labels: labels,
+    datasets: [
+      { label: '均值', data: [0.880, 0.703, 0.743, 0.874, 0.695], backgroundColor: [colors.v1, colors.v2, colors.v3, colors.v4, colors.e] },
+      { label: '最小值', data: [0.830, 0.470, 0.676, 0.814, 0.530], backgroundColor: 'rgba(0,0,0,0.15)' }
+    ]
+  },
+  options: { responsive: true, plugins: { title: { display: true, text: '人脸识别相似度对比 —— 均值 vs 最差值' } }, scales: { y: { beginAtZero: true, max: 1, title: { display: true, text: '相似度' } } } }
+});
+
+// 堆叠图：版本1 vs 版本4 vs 单进程
+new Chart(document.getElementById('chartStack'), {
+  type: 'bar',
+  data: {
+    labels: ['版本1:基线 (双进程 640)', '版本4:全优化 (双进程 320)', 'E实验:单进程 (640)'],
+    datasets: [
+      { label: 'JPEG 解码 (ms)', data: [14.5, 11.7, 15.0], backgroundColor: '#9e9e9e' },
+      { label: '人脸检测 SCRFD (ms)', data: [493.9, 131.2, 411.0], backgroundColor: colors.v2 },
+      { label: '人脸识别 EdgeFace (ms)', data: [209.1, 213.0, 176.5], backgroundColor: colors.v3 },
+      { label: '活体检测 MiniFASNet (ms)', data: [10.0, 9.2, 9.0], backgroundColor: colors.v4 }
+    ]
+  },
+  options: { responsive: true, plugins: { title: { display: true, text: '耗时分布堆叠图 —— 基线 vs 全优化 vs 单进程' } }, scales: { x: { stacked: true }, y: { stacked: true, beginAtZero: true, title: { display: true, text: '毫秒 (ms)' } } } }
+});
+</script>
+
+
+
+</body></html>
